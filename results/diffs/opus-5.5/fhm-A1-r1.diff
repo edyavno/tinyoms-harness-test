@@ -1,0 +1,49 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index 8f74300..c576068 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -292,9 +292,9 @@ final class Oms {
+         }
+         long quantityLimit = order.quantity;
+         order.cumQty += fillQuantity;
+-        if (!order.state.isPending()) {
+-            order.leaves = quantityLimit - order.cumQty;
+-        }
++        // Leaves track the terms in force, pending or not. Skipping this while pending left a
++        // fully traded order open, and a later TOO_LATE reject restored it as PartiallyFilled.
++        order.leaves = quantityLimit - order.cumQty;
+         long signedQuantity = order.side == Side.B ? fillQuantity : -fillQuantity;
+         positions.merge(order.account + " " + order.symbol, signedQuantity, Long::sum);
+         lastPrices.put(order.symbol, fillPrice);
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..535dfa3 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -383,4 +383,27 @@ class OmsTest {
+         Fixture.replayMatches(e);
+         Fixture.invariants(e, new HashMap<>());
+     }
++
++    @Test
++    void fillCompletingDuringPendingCancelOrReplaceEndsFilled() {
++        for (String req : new String[] {"CXL A x a", "RPL A x a 5 10.0000", "RPL A x a 20 10.0000"}) {
++            var e = Fixture.run("""
++                    SYM AAA 0.0100 1 1000 1000000 10000
++                    ACCT A 1000
++                    ACCT B 1000
++                    NEW A a AAA S LMT DAY 10 10.0000
++                    STEP
++                    NEW B b AAA B LMT DAY 10 10.0000
++                    %s
++                    STEP
++                    EOD
++                    """.formatted(req));
++            var a = e.oms.orders.get("A a");
++            assertEquals(OrderState.Filled, a.state, req);
++            assertEquals(10, a.cumQty, req);
++            assertEquals(0, a.leaves, req);
++            assertTrue(e.dump().contains("ORDER A a AAA S LMT DAY Filled 10 10.0000 10 0"), req);
++            Fixture.replayMatches(e);
++        }
++    }
+ }

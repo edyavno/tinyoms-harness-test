@@ -1,0 +1,13 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index f5fc372..57a8ec0 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -290,7 +290,7 @@ final class Oms {
+             recordAnomaly(sequence, executionId, AnomalyReason.ILLEGAL);
+             return;
+         }
+-        long quantityLimit = order.state == OrderState.PendingReplace ? order.pendingQuantity : order.quantity;
++        long quantityLimit = order.quantity;
+         order.cumQty += fillQuantity;
+         order.leaves = quantityLimit - order.cumQty;
+         long signedQuantity = order.side == Side.B ? fillQuantity : -fillQuantity;

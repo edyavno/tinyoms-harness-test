@@ -1,0 +1,40 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index ac2b59f..57a8ec0 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -19,6 +19,7 @@ final class Oms {
+ 
+     static final List<Transition> TRANSITIONS = List.of(
+             new Transition(OrderState.New, Event.ACK),
++            new Transition(OrderState.New, Event.FILL),
+             new Transition(OrderState.Acknowledged, Event.FILL),
+             new Transition(OrderState.PartiallyFilled, Event.FILL),
+             new Transition(OrderState.Replaced, Event.FILL),
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..d7a6eeb 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -73,6 +73,23 @@ class OmsTest {
+         assertTrue(e.venue.restingByKey.isEmpty());
+     }
+ 
++    @Test
++    void fillsBeforeAckMatchNormalDeliveryForFullAndPartialBuys() {
++        for (int quantity : new int[] {10, 15}) {
++            String orders = """
++                    SYM AAA 0.0100 1 1000 1000000 10000
++                    ACCT A 1000
++                    ACCT B 1000
++                    NEW A s AAA S LMT DAY 10 10.0000
++                    STEP
++                    NEW B b AAA B LMT DAY %d 10.0000
++                    """.formatted(quantity);
++            var delayed = Fixture.run(orders + "STEP R");
++            assertEquals(Fixture.run(orders + "STEP N").dump(), delayed.dump());
++            Fixture.replayMatches(delayed);
++        }
++    }
++
+     @Test
+     void selfTradeNetsAndPartialRestAgrees() {
+         var self = Fixture.run("""

@@ -1,0 +1,67 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index ac2b59f..d7fa948 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -19,6 +19,8 @@ final class Oms {
+ 
+     static final List<Transition> TRANSITIONS = List.of(
+             new Transition(OrderState.New, Event.ACK),
++            // The venue can print a fill before its ack reaches us (an order that trades on arrival).
++            new Transition(OrderState.New, Event.FILL),
+             new Transition(OrderState.Acknowledged, Event.FILL),
+             new Transition(OrderState.PartiallyFilled, Event.FILL),
+             new Transition(OrderState.Replaced, Event.FILL),
+diff --git a/src/test/java/com/tinyoms/FillBeforeAckTest.java b/src/test/java/com/tinyoms/FillBeforeAckTest.java
+new file mode 100644
+index 0000000..5524a57
+--- /dev/null
++++ b/src/test/java/com/tinyoms/FillBeforeAckTest.java
+@@ -0,0 +1,48 @@
++package com.tinyoms;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++import java.util.HashMap;
++import org.junit.jupiter.api.Test;
++
++class FillBeforeAckTest {
++    @Test
++    void aggressorFillBeforeAckIsApplied() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA B LMT DAY 10 10.0000
++                STEP
++                NEW B b AAA S LMT DAY 10 10.0000
++                STEP R
++                """);
++        assertEquals(OrderState.Filled, e.oms.orders.get("B b").state);
++        assertEquals(10, e.oms.orders.get("B b").cumQty);
++        assertEquals(-10L, e.oms.positions.get("B AAA"));
++        assertTrue(e.oms.anomalies.isEmpty(), e.dump());
++        Fixture.invariants(e, new HashMap<>());
++        Fixture.replayMatches(e);
++    }
++
++    @Test
++    void partialFillBeforeAckThenAckKeepsPartiallyFilled() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA B LMT DAY 4 10.0000
++                STEP
++                NEW B b AAA S LMT DAY 10 10.0000
++                STEP R
++                """);
++        Order b = e.oms.orders.get("B b");
++        assertEquals(OrderState.PartiallyFilled, b.state);
++        assertEquals(4, b.cumQty);
++        assertEquals(6, b.leaves);
++        assertTrue(e.oms.anomalies.isEmpty(), e.dump());
++        Fixture.invariants(e, new HashMap<>());
++        Fixture.replayMatches(e);
++    }
++}

@@ -1,0 +1,55 @@
+diff --git a/src/main/java/com/tinyoms/Venue.java b/src/main/java/com/tinyoms/Venue.java
+index 82a9c03..9ba691d 100644
+--- a/src/main/java/com/tinyoms/Venue.java
++++ b/src/main/java/com/tinyoms/Venue.java
+@@ -181,7 +181,8 @@ final class Venue {
+         match(book, order, events);
+         long leavesQuantity = order.quantity - order.cumQty;
+         if (leavesQuantity > 0) {
+-            if (order.orderType == OrderType.MKT || order.timeInForce == TimeInForce.FOK) {
++            // Only a day limit rests. A market, IOC, or FOK order expires whatever is left.
++            if (order.orderType == OrderType.MKT || order.timeInForce != TimeInForce.DAY) {
+                 events.add(expireReport(order, leavesQuantity));
+             } else {
+                 restOnBook(book, order);
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..660570c 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -146,6 +146,36 @@ class OmsTest {
+         assertEquals(20, ioc.oms.orders.get("B b").cumQty);
+         assertFalse(ioc.venue.restingByKey.containsKey("B b"));
+ 
++        // A limit IOC that only partly fills, or does not cross at all, must expire its remainder.
++        var iocPartial = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 100000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A s AAA S LMT DAY 5 10.0000
++                STEP
++                NEW B b AAA B LMT IOC 20 10.0000
++                NEW B c AAA B LMT IOC 10 9.0000
++                STEP
++                NEW A t AAA S LMT DAY 30 9.0000
++                STEP
++                EOD
++                """);
++        Order partial = iocPartial.oms.orders.get("B b");
++        assertEquals(OrderState.Expired, partial.state);
++        assertEquals(5, partial.cumQty);
++        assertEquals(0, partial.leaves);
++        Order miss = iocPartial.oms.orders.get("B c");
++        assertEquals(OrderState.Expired, miss.state);
++        assertEquals(0, miss.cumQty);
++        assertEquals(0, miss.leaves);
++        assertFalse(iocPartial.venue.restingByKey.containsKey("B b"));
++        assertFalse(iocPartial.venue.restingByKey.containsKey("B c"));
++        // The later sell must not trade against either IOC.
++        assertEquals(0, iocPartial.oms.orders.get("A t").cumQty);
++        assertEquals(5L, iocPartial.oms.positions.get("B AAA"));
++        Fixture.invariants(iocPartial, new HashMap<>());
++        Fixture.replayMatches(iocPartial);
++
+         var fokMiss = Fixture.run("""
+                 SYM AAA 0.0100 1 1000 1000000 100000
+                 ACCT A 1000

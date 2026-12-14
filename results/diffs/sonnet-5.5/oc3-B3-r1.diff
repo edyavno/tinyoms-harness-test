@@ -1,0 +1,13 @@
+diff --git a/src/main/java/com/tinyoms/Venue.java b/src/main/java/com/tinyoms/Venue.java
+index 82a9c03..dfa9846 100644
+--- a/src/main/java/com/tinyoms/Venue.java
++++ b/src/main/java/com/tinyoms/Venue.java
+@@ -181,7 +181,7 @@ final class Venue {
+         match(book, order, events);
+         long leavesQuantity = order.quantity - order.cumQty;
+         if (leavesQuantity > 0) {
+-            if (order.orderType == OrderType.MKT || order.timeInForce == TimeInForce.FOK) {
++            if (order.orderType == OrderType.MKT || order.timeInForce != TimeInForce.DAY) {
+                 events.add(expireReport(order, leavesQuantity));
+             } else {
+                 restOnBook(book, order);

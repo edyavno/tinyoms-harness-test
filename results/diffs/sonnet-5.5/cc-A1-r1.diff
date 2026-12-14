@@ -1,0 +1,15 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index 8f74300..56c04ca 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -292,9 +292,7 @@ final class Oms {
+         }
+         long quantityLimit = order.quantity;
+         order.cumQty += fillQuantity;
+-        if (!order.state.isPending()) {
+-            order.leaves = quantityLimit - order.cumQty;
+-        }
++        order.leaves = Math.max(quantityLimit - order.cumQty, 0);
+         long signedQuantity = order.side == Side.B ? fillQuantity : -fillQuantity;
+         positions.merge(order.account + " " + order.symbol, signedQuantity, Long::sum);
+         lastPrices.put(order.symbol, fillPrice);

@@ -1,0 +1,61 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index 8f74300..6ea3975 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -292,9 +292,10 @@ final class Oms {
+         }
+         long quantityLimit = order.quantity;
+         order.cumQty += fillQuantity;
+-        if (!order.state.isPending()) {
+-            order.leaves = quantityLimit - order.cumQty;
+-        }
++        // Leaves always track the terms in force, even while a cancel or replace is pending.
++        // Otherwise a fill that completes the order during the pending window leaves stale leaves,
++        // and a later venue reject restores PartiallyFilled with quantity still open.
++        order.leaves = Math.max(quantityLimit - order.cumQty, 0);
+         long signedQuantity = order.side == Side.B ? fillQuantity : -fillQuantity;
+         positions.merge(order.account + " " + order.symbol, signedQuantity, Long::sum);
+         lastPrices.put(order.symbol, fillPrice);
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..74c8e96 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -383,4 +383,38 @@ class OmsTest {
+         Fixture.replayMatches(e);
+         Fixture.invariants(e, new HashMap<>());
+     }
++
++    @Test
++    void fullFillWhileCancelPendingEndsFilled() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA B LMT DAY 10 10.0000
++                STEP
++                NEW B b AAA S LMT DAY 10 10.0000
++                CXL A x a
++                STEP
++                """);
++        assertTrue(e.dump().contains("ORDER A a AAA B LMT DAY Filled 10 10.0000 10 0\n"), e.dump());
++        Fixture.invariants(e, new HashMap<>());
++        Fixture.replayMatches(e);
++    }
++
++    @Test
++    void fullFillWhileReplacePendingEndsFilled() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA B LMT DAY 10 10.0000
++                STEP
++                NEW B b AAA S LMT DAY 10 10.0000
++                RPL A r a 5 10.0000
++                STEP
++                """);
++        assertTrue(e.dump().contains("ORDER A a AAA B LMT DAY Filled 10 10.0000 10 0\n"), e.dump());
++        Fixture.invariants(e, new HashMap<>());
++        Fixture.replayMatches(e);
++    }
+ }

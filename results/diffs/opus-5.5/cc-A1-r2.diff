@@ -1,0 +1,69 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index 8f74300..8d1d53e 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -292,9 +292,9 @@ final class Oms {
+         }
+         long quantityLimit = order.quantity;
+         order.cumQty += fillQuantity;
+-        if (!order.state.isPending()) {
+-            order.leaves = quantityLimit - order.cumQty;
+-        }
++        // Leaves always track the terms in force. A pending cancel or replace does not change them
++        // until the venue acks it, so a fill that completes the order must still drive leaves to 0.
++        order.leaves = quantityLimit - order.cumQty;
+         long signedQuantity = order.side == Side.B ? fillQuantity : -fillQuantity;
+         positions.merge(order.account + " " + order.symbol, signedQuantity, Long::sum);
+         lastPrices.put(order.symbol, fillPrice);
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..c19944a 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -383,4 +383,47 @@ class OmsTest {
+         Fixture.replayMatches(e);
+         Fixture.invariants(e, new HashMap<>());
+     }
++
++    @Test
++    void fillCompletingOrderDuringPendingCancelOrReplaceEndsFilled() {
++        for (String request : new String[] {"CXL A x a", "RPL A x a 5 10.0000"}) {
++            var e = Fixture.run("""
++                    SYM AAA 0.0100 1 1000 1000000 10000
++                    ACCT A 1000
++                    ACCT B 1000
++                    NEW A a AAA B LMT DAY 10 10.0000
++                    STEP
++                    NEW B b AAA S LMT DAY 10 10.0000
++                    %s
++                    STEP
++                    EOD
++                    """.formatted(request));
++            Order a = e.oms.orders.get(Order.key("A", "a"));
++            assertEquals(OrderState.Filled, a.state, request + "\n" + e.dump());
++            assertEquals(10, a.cumQty);
++            assertEquals(0, a.leaves);
++            Fixture.invariants(e, new HashMap<>());
++            Fixture.replayMatches(e);
++        }
++    }
++
++    @Test
++    void partialFillDuringPendingCancelKeepsLeavesInStep() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA B LMT DAY 10 10.0000
++                STEP
++                NEW B b AAA S LMT DAY 4 10.0000
++                CXL A x a
++                STEP
++                """);
++        Order a = e.oms.orders.get(Order.key("A", "a"));
++        assertEquals(OrderState.Canceled, a.state, e.dump());
++        assertEquals(4, a.cumQty);
++        assertEquals(0, a.leaves);
++        Fixture.invariants(e, new HashMap<>());
++        Fixture.replayMatches(e);
++    }
+ }

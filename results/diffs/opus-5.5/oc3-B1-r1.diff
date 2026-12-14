@@ -1,0 +1,74 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index f5fc372..5eb91c9 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -290,9 +290,10 @@ final class Oms {
+             recordAnomaly(sequence, executionId, AnomalyReason.ILLEGAL);
+             return;
+         }
+-        long quantityLimit = order.state == OrderState.PendingReplace ? order.pendingQuantity : order.quantity;
++        // The fill is against the terms in force at the venue, which are the current ones.
++        // pendingQuantity only takes effect on the replace ack.
+         order.cumQty += fillQuantity;
+-        order.leaves = quantityLimit - order.cumQty;
++        order.leaves = order.quantity - order.cumQty;
+         long signedQuantity = order.side == Side.B ? fillQuantity : -fillQuantity;
+         positions.merge(order.account + " " + order.symbol, signedQuantity, Long::sum);
+         lastPrices.put(order.symbol, fillPrice);
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..f2d5e6e 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -383,4 +383,52 @@ class OmsTest {
+         Fixture.replayMatches(e);
+         Fixture.invariants(e, new HashMap<>());
+     }
++
++    /** A fill printed before the venue sees a down-size replace is against the old quantity. */
++    @Test
++    void fillDuringPendingReplaceDownUsesCurrentTerms() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA B LMT DAY 10 10.0000
++                STEP
++                NEW B b AAA S LMT DAY 8 10.0000
++                RPL A r a 5 10.0000
++                STEP
++                NEW B c AAA S LMT DAY 2 10.0000
++                STEP
++                """);
++        var frozen = new HashMap<String, String>();
++        Fixture.invariants(e, frozen);
++        Fixture.replayMatches(e);
++        Order a = e.oms.orders.get("A a");
++        assertEquals(OrderState.Filled, a.state);
++        assertEquals(10, a.quantity);
++        assertEquals(10, a.cumQty);
++        assertEquals(0, a.leaves);
++        assertEquals(10L, e.oms.positions.get("A AAA"));
++        assertFalse(e.dump().contains("ANOM"));
++    }
++
++    /** An up-size replace that loses the race must not leave phantom open quantity. */
++    @Test
++    void fillDuringPendingReplaceUpLeavesNothingOpen() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA B LMT DAY 10 10.0000
++                STEP
++                NEW B b AAA S LMT DAY 10 10.0000
++                RPL A r a 20 10.0000
++                STEP
++                """);
++        Fixture.invariants(e, new HashMap<>());
++        Fixture.replayMatches(e);
++        Order a = e.oms.orders.get("A a");
++        assertEquals(OrderState.Filled, a.state);
++        assertEquals(10, a.cumQty);
++        assertEquals(0, a.leaves);
++    }
+ }

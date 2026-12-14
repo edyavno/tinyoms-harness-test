@@ -1,0 +1,24 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index f5fc372..ed56bce 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -279,7 +279,7 @@ final class Oms {
+ 
+     /**
+      * A fill during a pending replace still counts. The venue has already printed the trade,
+-     * and the new terms are not in force until the replace is acked.
++     * and the new terms are not in force until the replace is acked, so leaves use the current quantity.
+      */
+     private void onFill(int sequence, String executionId, Order order, long fillQuantity, long fillPrice) {
+         if (order.state.isTerminal()) {
+@@ -290,9 +290,8 @@ final class Oms {
+             recordAnomaly(sequence, executionId, AnomalyReason.ILLEGAL);
+             return;
+         }
+-        long quantityLimit = order.state == OrderState.PendingReplace ? order.pendingQuantity : order.quantity;
+         order.cumQty += fillQuantity;
+-        order.leaves = quantityLimit - order.cumQty;
++        order.leaves = order.quantity - order.cumQty;
+         long signedQuantity = order.side == Side.B ? fillQuantity : -fillQuantity;
+         positions.merge(order.account + " " + order.symbol, signedQuantity, Long::sum);
+         lastPrices.put(order.symbol, fillPrice);

@@ -1,0 +1,23 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index f5fc372..a09f6f8 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -290,7 +290,7 @@ final class Oms {
+             recordAnomaly(sequence, executionId, AnomalyReason.ILLEGAL);
+             return;
+         }
+-        long quantityLimit = order.state == OrderState.PendingReplace ? order.pendingQuantity : order.quantity;
++        long quantityLimit = order.quantity;
+         order.cumQty += fillQuantity;
+         order.leaves = quantityLimit - order.cumQty;
+         long signedQuantity = order.side == Side.B ? fillQuantity : -fillQuantity;
+@@ -304,6 +304,9 @@ final class Oms {
+             } else {
+                 order.state = OrderState.PartiallyFilled;
+             }
++        } else if (order.state.isPending()) {
++            // Old terms are fully traded, but the pending request may still be acked or rejected.
++            order.previousState = OrderState.Filled;
+         } else {
+             order.state = OrderState.Filled;
+         }

@@ -1,0 +1,61 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index 2945d28..3c3a336 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -298,7 +298,11 @@ final class Oms {
+         lastPrices.put(order.symbol, fillPrice);
+         appliedFills.add(new AppliedFill(executionId, order.account, order.clientId, order.symbol, signedQuantity));
+         if (order.leaves > 0) {
+-            if (!order.state.isPending()) {
++            if (order.state.isPending()) {
++                // The venue may still refuse the pending request. The order then returns
++                // to previousState, which must reflect this fill.
++                order.previousState = OrderState.PartiallyFilled;
++            } else {
+                 order.state = OrderState.PartiallyFilled;
+             }
+         } else {
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..5c46ec6 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -383,4 +383,39 @@ class OmsTest {
+         Fixture.replayMatches(e);
+         Fixture.invariants(e, new HashMap<>());
+     }
++
++    @Test
++    void rejectedShrinkAfterFillDuringPendingKeepsPartiallyFilled() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA B LMT DAY 10 10.0000
++                STEP
++                NEW B b AAA S LMT DAY 6 10.0000
++                RPL A r a 5 10.0000
++                STEP
++                """);
++        assertTrue(e.dump().contains("ORDER A a AAA B LMT DAY PartiallyFilled 10 10.0000 6 4"), e.dump());
++        Fixture.invariants(e, new HashMap<>());
++        Fixture.replayMatches(e);
++    }
++
++    @Test
++    void rejectedReplaceAfterFillFromReplacedKeepsPartiallyFilled() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA B LMT DAY 10 10.0000
++                STEP
++                RPL A r1 a 12 10.0000
++                STEP
++                NEW B b AAA S LMT DAY 6 10.0000
++                RPL A r2 a 5 10.0000
++                STEP
++                """);
++        assertTrue(e.dump().contains("ORDER A a AAA B LMT DAY PartiallyFilled 12 10.0000 6 6"), e.dump());
++        Fixture.replayMatches(e);
++    }
+ }

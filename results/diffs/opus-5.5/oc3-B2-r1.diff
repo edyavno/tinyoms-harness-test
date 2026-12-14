@@ -1,0 +1,53 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index f84be2f..0e28764 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -248,12 +248,13 @@ final class Oms {
+     private void onVenueEvent(int sequence, VenueEvent event) {
+         String executionId = event.executionId();
+         Order order = orders.get(Order.key(event.account(), event.clientId()));
+-        if (order != null && order.state.isTerminal() && seenExecutionIds.contains(executionId)) {
++        // A resent execution must never be applied twice, whatever state the order is in now.
++        if (order != null && !seenExecutionIds.add(executionId)) {
+             recordAnomaly(sequence, executionId, AnomalyReason.DUP_EXEC);
+             return;
+         }
+-        seenExecutionIds.add(executionId);
+         if (order == null) {
++            seenExecutionIds.add(executionId);
+             recordAnomaly(sequence, executionId, AnomalyReason.UNKNOWN);
+             return;
+         }
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..b95b635 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -331,6 +331,28 @@ class OmsTest {
+         assertFalse(e.dump().contains("LATE"));
+     }
+ 
++    @Test
++    void duplicateFillOnWorkingOrderIsNotApplied() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA B LMT DAY 100 10.0000
++                STEP
++                NEW B b AAA S LMT DAY 40 10.0000
++                STEP D
++                """);
++        Order buy = e.oms.orders.get("A a");
++        assertEquals(OrderState.PartiallyFilled, buy.state);
++        assertEquals(40, buy.cumQty);
++        assertEquals(60, buy.leaves);
++        assertEquals(40L, e.oms.positions.get("A AAA"));
++        assertEquals(-40L, e.oms.positions.get("B AAA"));
++        assertTrue(e.dump().contains("DUP_EXEC"));
++        Fixture.invariants(e, new HashMap<>());
++        Fixture.replayMatches(e);
++    }
++
+     @Test
+     void endOfDayWalksBooksInOrder() {
+         var e = Fixture.run("""

@@ -1,0 +1,57 @@
+diff --git a/src/main/java/com/tinyoms/Venue.java b/src/main/java/com/tinyoms/Venue.java
+index 82a9c03..efe7847 100644
+--- a/src/main/java/com/tinyoms/Venue.java
++++ b/src/main/java/com/tinyoms/Venue.java
+@@ -181,10 +181,10 @@ final class Venue {
+         match(book, order, events);
+         long leavesQuantity = order.quantity - order.cumQty;
+         if (leavesQuantity > 0) {
+-            if (order.orderType == OrderType.MKT || order.timeInForce == TimeInForce.FOK) {
+-                events.add(expireReport(order, leavesQuantity));
+-            } else {
++            if (order.orderType == OrderType.LMT && order.timeInForce == TimeInForce.DAY) {
+                 restOnBook(book, order);
++            } else {
++                events.add(expireReport(order, leavesQuantity));
+             }
+         }
+     }
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..a5a36b1 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -111,6 +111,34 @@ class OmsTest {
+         assertEquals(-40L, e.oms.positions.get("A AAA"));
+     }
+ 
++    @Test
++    void limitIocRemaindersExpireBeforeLaterOrdersCanTrade() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 100000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A ask AAA S LMT DAY 10 10.0000
++                STEP
++                NEW B partial AAA B LMT IOC 25 10.0000
++                NEW B missed AAA B LMT IOC 5 10.0000
++                STEP
++                """);
++        Order partial = e.oms.orders.get("B partial");
++        Order missed = e.oms.orders.get("B missed");
++        assertEquals(OrderState.Expired, partial.state);
++        assertEquals(10, partial.cumQty);
++        assertEquals(0, partial.leaves);
++        assertEquals(OrderState.Expired, missed.state);
++        assertEquals(0, missed.cumQty);
++        assertEquals(0, missed.leaves);
++        assertTrue(e.venue.restingByKey.isEmpty());
++
++        e.submit("NEW A later AAA S LMT DAY 20 10.0000");
++        e.submit("STEP");
++        assertEquals(0, e.oms.orders.get("A later").cumQty);
++        Fixture.replayMatches(e);
++    }
++
+     @Test
+     void marketIocFokAndDayRemainder() {
+         var mkt = Fixture.run("""

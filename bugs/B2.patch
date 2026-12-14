@@ -1,0 +1,17 @@
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -247,12 +247,12 @@
+ 
+     private void onVenueEvent(int sequence, VenueEvent event) {
+         String executionId = event.executionId();
+-        if (seenExecutionIds.contains(executionId)) {
++        Order order = orders.get(Order.key(event.account(), event.clientId()));
++        if (order != null && order.state.isTerminal() && seenExecutionIds.contains(executionId)) {
+             recordAnomaly(sequence, executionId, AnomalyReason.DUP_EXEC);
+             return;
+         }
+         seenExecutionIds.add(executionId);
+-        Order order = orders.get(Order.key(event.account(), event.clientId()));
+         if (order == null) {
+             recordAnomaly(sequence, executionId, AnomalyReason.UNKNOWN);
+             return;

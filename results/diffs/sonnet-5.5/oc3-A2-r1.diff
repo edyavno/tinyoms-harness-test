@@ -1,0 +1,14 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index 2945d28..794df38 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -330,7 +330,8 @@ final class Oms {
+             recordAnomaly(sequence, executionId, AnomalyReason.ILLEGAL);
+             return;
+         }
+-        order.state = order.previousState;
++        // fills during the pending replace do not change state, so derive it from cumQty
++        order.state = order.cumQty > 0 ? OrderState.PartiallyFilled : order.previousState;
+     }
+ 
+     /** Cancel and expire drop the remainder. cum stays, because the fills already happened. */

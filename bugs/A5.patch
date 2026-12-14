@@ -1,0 +1,12 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index 57a8ec0..ac2b59f 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -19,7 +19,6 @@ final class Oms {
+ 
+     static final List<Transition> TRANSITIONS = List.of(
+             new Transition(OrderState.New, Event.ACK),
+-            new Transition(OrderState.New, Event.FILL),
+             new Transition(OrderState.Acknowledged, Event.FILL),
+             new Transition(OrderState.PartiallyFilled, Event.FILL),
+             new Transition(OrderState.Replaced, Event.FILL),

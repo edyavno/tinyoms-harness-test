@@ -1,0 +1,89 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index f5fc372..1276b57 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -290,9 +290,10 @@ final class Oms {
+             recordAnomaly(sequence, executionId, AnomalyReason.ILLEGAL);
+             return;
+         }
+-        long quantityLimit = order.state == OrderState.PendingReplace ? order.pendingQuantity : order.quantity;
++        // The venue prints a replace-ack ahead of any fill it causes, so a fill seen while the
++        // replace is pending traded against the current terms. pendingQuantity is not in force yet.
+         order.cumQty += fillQuantity;
+-        order.leaves = quantityLimit - order.cumQty;
++        order.leaves = order.quantity - order.cumQty;
+         long signedQuantity = order.side == Side.B ? fillQuantity : -fillQuantity;
+         positions.merge(order.account + " " + order.symbol, signedQuantity, Long::sum);
+         lastPrices.put(order.symbol, fillPrice);
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..f0b8066 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -331,6 +331,67 @@ class OmsTest {
+         assertFalse(e.dump().contains("LATE"));
+     }
+ 
++    @Test
++    void fillDuringPendingReplaceUsesCurrentTerms() {
++        // Replace down: the fill lands first, so the venue rejects the replace as TOO_LATE.
++        var down = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA S LMT DAY 10 10.0000
++                STEP
++                NEW B b AAA B LMT DAY 8 10.0000
++                RPL A r a 5 10.0000
++                STEP
++                """);
++        Order a = down.oms.orders.get("A a");
++        assertEquals(OrderState.PartiallyFilled, a.state);
++        assertEquals(10, a.quantity);
++        assertEquals(8, a.cumQty);
++        assertEquals(2, a.leaves);
++        Fixture.invariants(down, new HashMap<>());
++        Fixture.replayMatches(down);
++
++        // Replace up: the fill completes the original order before the replace is seen.
++        var up = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA S LMT DAY 10 10.0000
++                STEP
++                NEW B b AAA B LMT DAY 10 10.0000
++                RPL A r a 20 10.0000
++                STEP
++                """);
++        a = up.oms.orders.get("A a");
++        assertEquals(OrderState.Filled, a.state);
++        assertEquals(10, a.quantity);
++        assertEquals(10, a.cumQty);
++        assertEquals(0, a.leaves);
++        assertTrue(up.venue.restingByKey.isEmpty());
++        Fixture.invariants(up, new HashMap<>());
++        Fixture.replayMatches(up);
++
++        // Partial fill, then the replace is acked: leaves follow the new quantity.
++        var acked = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA S LMT DAY 10 10.0000
++                STEP
++                NEW B b AAA B LMT DAY 3 10.0000
++                RPL A r a 6 10.0000
++                STEP
++                """);
++        a = acked.oms.orders.get("A a");
++        assertEquals(OrderState.Replaced, a.state);
++        assertEquals(6, a.quantity);
++        assertEquals(3, a.cumQty);
++        assertEquals(3, a.leaves);
++        Fixture.invariants(acked, new HashMap<>());
++        Fixture.replayMatches(acked);
++    }
++
+     @Test
+     void endOfDayWalksBooksInOrder() {
+         var e = Fixture.run("""

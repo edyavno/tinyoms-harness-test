@@ -1,0 +1,46 @@
+diff --git a/src/main/java/com/tinyoms/Venue.java b/src/main/java/com/tinyoms/Venue.java
+index 82a9c03..dfa9846 100644
+--- a/src/main/java/com/tinyoms/Venue.java
++++ b/src/main/java/com/tinyoms/Venue.java
+@@ -181,7 +181,7 @@ final class Venue {
+         match(book, order, events);
+         long leavesQuantity = order.quantity - order.cumQty;
+         if (leavesQuantity > 0) {
+-            if (order.orderType == OrderType.MKT || order.timeInForce == TimeInForce.FOK) {
++            if (order.orderType == OrderType.MKT || order.timeInForce != TimeInForce.DAY) {
+                 events.add(expireReport(order, leavesQuantity));
+             } else {
+                 restOnBook(book, order);
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..448b42c 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -383,4 +383,28 @@ class OmsTest {
+         Fixture.replayMatches(e);
+         Fixture.invariants(e, new HashMap<>());
+     }
++
++    @Test
++    void iocLimitExpiresRemainderAndNeverRests() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                ACCT C 1000
++                NEW A a AAA S LMT DAY 4 10.0000
++                STEP
++                NEW B b AAA B LMT IOC 10 10.0000
++                STEP
++                NEW C c AAA S LMT DAY 5 10.0000
++                STEP
++                """);
++        assertTrue(e.venue.restingByKey.containsKey(Order.key("C", "c")));
++        assertFalse(e.venue.restingByKey.containsKey(Order.key("B", "b")));
++        Order b = e.oms.orders.get(Order.key("B", "b"));
++        assertEquals(OrderState.Expired, b.state);
++        assertEquals(4, b.cumQty);
++        assertEquals(0, b.leaves);
++        assertEquals(0L, e.oms.positions.getOrDefault("C AAA", 0L).longValue());
++        Fixture.replayMatches(e);
++    }
+ }

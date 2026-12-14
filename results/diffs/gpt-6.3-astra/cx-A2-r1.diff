@@ -1,0 +1,45 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index 2945d28..32d1bac 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -298,7 +298,10 @@ final class Oms {
+         lastPrices.put(order.symbol, fillPrice);
+         appliedFills.add(new AppliedFill(executionId, order.account, order.clientId, order.symbol, signedQuantity));
+         if (order.leaves > 0) {
+-            if (!order.state.isPending()) {
++            if (order.state.isPending()) {
++                // Keep the request pending, but restore the partial fill if the venue rejects it.
++                order.previousState = OrderState.PartiallyFilled;
++            } else {
+                 order.state = OrderState.PartiallyFilled;
+             }
+         } else {
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..d9edebf 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -238,6 +238,24 @@ class OmsTest {
+         Fixture.replayMatches(e);
+     }
+ 
++    @Test
++    void rejectedReplacePreservesPartialFillReceivedWhilePending() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA B LMT DAY 100 10.0000
++                STEP
++                NEW B b AAA S LMT DAY 40 10.0000
++                RPL A r a 30 9.0000
++                STEP
++                """);
++        assertTrue(e.logText().contains(" A a r TOO_LATE"));
++        assertEquals("ORDER A a AAA B LMT DAY PartiallyFilled 100 10.0000 40 60",
++                e.oms.orders.get("A a").toDumpLine());
++        Fixture.replayMatches(e);
++    }
++
+     @Test
+     void cancelReplacePriorityAndCrossingReplace() {
+         var pending = Fixture.run("""

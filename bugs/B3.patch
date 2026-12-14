@@ -1,0 +1,16 @@
+--- a/src/main/java/com/tinyoms/Venue.java
++++ b/src/main/java/com/tinyoms/Venue.java
+@@ -181,10 +181,10 @@
+         match(book, order, events);
+         long leavesQuantity = order.quantity - order.cumQty;
+         if (leavesQuantity > 0) {
+-            if (order.orderType == OrderType.LMT && order.timeInForce == TimeInForce.DAY) {
+-                restOnBook(book, order);
+-            } else {
++            if (order.orderType == OrderType.MKT || order.timeInForce == TimeInForce.FOK) {
+                 events.add(expireReport(order, leavesQuantity));
++            } else {
++                restOnBook(book, order);
+             }
+         }
+     }

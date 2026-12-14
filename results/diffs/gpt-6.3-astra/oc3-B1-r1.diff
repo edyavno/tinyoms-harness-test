@@ -1,0 +1,66 @@
+diff --git a/src/main/java/com/tinyoms/Oms.java b/src/main/java/com/tinyoms/Oms.java
+index f5fc372..5434584 100644
+--- a/src/main/java/com/tinyoms/Oms.java
++++ b/src/main/java/com/tinyoms/Oms.java
+@@ -290,9 +290,8 @@ final class Oms {
+             recordAnomaly(sequence, executionId, AnomalyReason.ILLEGAL);
+             return;
+         }
+-        long quantityLimit = order.state == OrderState.PendingReplace ? order.pendingQuantity : order.quantity;
+         order.cumQty += fillQuantity;
+-        order.leaves = quantityLimit - order.cumQty;
++        order.leaves = order.quantity - order.cumQty;
+         long signedQuantity = order.side == Side.B ? fillQuantity : -fillQuantity;
+         positions.merge(order.account + " " + order.symbol, signedQuantity, Long::sum);
+         lastPrices.put(order.symbol, fillPrice);
+diff --git a/src/test/java/com/tinyoms/OmsTest.java b/src/test/java/com/tinyoms/OmsTest.java
+index f472daf..85a670a 100644
+--- a/src/test/java/com/tinyoms/OmsTest.java
++++ b/src/test/java/com/tinyoms/OmsTest.java
+@@ -303,6 +303,46 @@ class OmsTest {
+         Fixture.replayMatches(cross);
+     }
+ 
++    @Test
++    void partialFillBeforeRejectedReductionLeavesOriginalRemainderOpen() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA S LMT DAY 10 10.0000
++                STEP
++                NEW B b AAA B LMT DAY 6 10.0000
++                RPL A r a 5 10.0000
++                STEP
++                """);
++        Order order = e.oms.orders.get("A a");
++        assertEquals(OrderState.PartiallyFilled, order.state);
++        assertEquals(6, order.cumQty);
++        assertEquals(4, order.leaves);
++        assertTrue(e.oms.anomalies.isEmpty());
++        Fixture.replayMatches(e);
++    }
++
++    @Test
++    void fullFillBeforeRejectedIncreaseClosesOriginalOrder() {
++        var e = Fixture.run("""
++                SYM AAA 0.0100 1 1000 1000000 10000
++                ACCT A 1000
++                ACCT B 1000
++                NEW A a AAA S LMT DAY 10 10.0000
++                STEP
++                NEW B b AAA B LMT DAY 10 10.0000
++                RPL A r a 15 10.0000
++                STEP
++                """);
++        Order order = e.oms.orders.get("A a");
++        assertEquals(OrderState.Filled, order.state);
++        assertEquals(10, order.cumQty);
++        assertEquals(0, order.leaves);
++        assertTrue(e.dump().contains(" LATE"));
++        Fixture.replayMatches(e);
++    }
++
+     @Test
+     void duplicateFillOnFilledOrderIsAnomaly() {
+         var e = Fixture.run("""
